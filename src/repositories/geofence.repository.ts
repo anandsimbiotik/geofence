@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import { Geofence, GeofenceDocument } from '../schemas/geofence.schema';
 import { UpdateGeofenceDto } from '../dto/update-geofence.dto';
 import { CreateGeofenceDto } from '../dto/create-geofence.dto';
+import circle from '@turf/circle';
 
 
 @Injectable()
@@ -59,12 +60,10 @@ export class GeofenceRepository {
       name: createGeofenceDto.name,
       vehicleId: createGeofenceDto.vehicleId,
       location: {
-        type: createGeofenceDto.type === 'Circle' ? 'Point' : 'Polygon',
-        coordinates: createGeofenceDto.type === 'Circle'
-          ? [createGeofenceDto.centerpoint[0], createGeofenceDto.centerpoint[1]]
-          : []
+        type: 'Polygon',
+        coordinates: [],
       },
-      radius: createGeofenceDto.type === 'Circle' ? createGeofenceDto.radius : undefined
+      radius: createGeofenceDto.type === 'Circle' ? createGeofenceDto.radius : undefined,
     });
 
     if (createGeofenceDto.type === 'Polygon') {
@@ -81,20 +80,14 @@ export class GeofenceRepository {
 
       newGeofence.location.coordinates = createGeofenceDto.geofencePolygon;
     } else if (createGeofenceDto.type === 'Circle') {
+      const circleCoordinates = this.circleToPolygon(createGeofenceDto.centerpoint, createGeofenceDto.radius);
+      newGeofence.location.coordinates = [circleCoordinates];
+      newGeofence.location.type = 'Polygon';
     } else {
       throw new Error('Invalid geofence type');
     }
 
-
     const savedGeofence = await newGeofence.save();
-
-    // Type assertion to inform TypeScript that `radius` exists on the saved geofence
-    if (savedGeofence.location.type === 'Point' && (savedGeofence as Geofence).radius) {
-      const circleCoordinates = await this.circleToPolygon(createGeofenceDto.centerpoint, createGeofenceDto.radius);
-      savedGeofence.location.coordinates = [circleCoordinates];
-      savedGeofence.location.type = 'Polygon';
-    }
-
     return savedGeofence;
   }
 
@@ -105,12 +98,12 @@ export class GeofenceRepository {
 
   // Find all geofences
   async findAll(): Promise<Geofence[]> {
-    return await this.geofenceModel.find().exec();
+    return await this.geofenceModel.find().lean().exec();
   }
 
   // Find a geofence by id
   async findById(id: string): Promise<Geofence> {
-    return await this.geofenceModel.findById(id).exec();
+    return await this.geofenceModel.findById(id).lean().exec();
   }
 
   // Update a geofence by id
@@ -161,42 +154,24 @@ export class GeofenceRepository {
     if (updateGeofenceDto.type && updateGeofenceDto.type === 'Polygon') {
       if (updateGeofenceDto.geofencePolygon) {
         geofenceToUpdate.location.coordinates = updateGeofenceDto.geofencePolygon;
-        geofenceToUpdate.vehicleId = updateGeofenceDto.vehicleId;
+        geofenceToUpdate.location.type = 'Polygon';
+        geofenceToUpdate.radius = undefined;
+        geofenceToUpdate.vehicleId = updateGeofenceDto.vehicleId ?? geofenceToUpdate.vehicleId;
       }
     } else if (updateGeofenceDto.type && updateGeofenceDto.type === 'Circle') {
       // Handle Circle type update
-      if (updateGeofenceDto.centerpoint && updateGeofenceDto.radius) {
-        // Ensure the centerpoint is an array with 2 elements
-        const [longitude, latitude] = updateGeofenceDto.centerpoint;  // Destructure into separate variables
-
-        // Store the circle in MongoDB as Point with radius (no conversion here)
-        geofenceToUpdate.location.type = 'Point';
-        geofenceToUpdate.location.coordinates = [longitude, latitude];
-        geofenceToUpdate.radius = updateGeofenceDto.radius; // Store the radius in the geofence
-        geofenceToUpdate.vehicleId = updateGeofenceDto.vehicleId;
+      if (updateGeofenceDto.centerpoint && updateGeofenceDto.radius !== undefined) {
+        const [longitude, latitude] = updateGeofenceDto.centerpoint;
+        const polygonCoordinates = this.circleToPolygon([longitude, latitude], updateGeofenceDto.radius);
+        geofenceToUpdate.location.type = 'Polygon';
+        geofenceToUpdate.location.coordinates = [polygonCoordinates];
+        geofenceToUpdate.radius = updateGeofenceDto.radius;
+        geofenceToUpdate.vehicleId = updateGeofenceDto.vehicleId ?? geofenceToUpdate.vehicleId;
       }
     }
 
     // Save the updated geofence
     const updatedGeofence = await geofenceToUpdate.save();
-
-    // For Redis storage, convert the circle to a polygon if needed
-    if (updatedGeofence.location.type === 'Point' && updatedGeofence.location.coordinates) {
-      const [longitude, latitude] = updateGeofenceDto.centerpoint;
-
-      // Convert the circle to a polygon for Redis storage using the radius
-      const polygonCoordinates = await this.circleToPolygon([longitude, latitude], updatedGeofence.radius);
-
-      // Ensure the polygonCoordinates is wrapped in the correct format for MongoDB Polygon type
-      if (Array.isArray(polygonCoordinates) && Array.isArray(polygonCoordinates[0])) {
-        // Convert to the polygon format for Redis storage
-        updatedGeofence.location.coordinates = [polygonCoordinates]; // Wrap the coordinates in an additional array
-        updatedGeofence.location.type = 'Polygon'; // Set the type to Polygon for Redis storage
-      } else {
-        throw new Error('Failed to convert circle to polygon. Invalid coordinates returned.');
-      }
-    }
-
     return updatedGeofence;
   }
 
@@ -220,7 +195,7 @@ export class GeofenceRepository {
           },
         },
       },
-    }).exec();
+    }).lean().exec();
   }
 
 
@@ -228,21 +203,8 @@ export class GeofenceRepository {
 
 
   circleToPolygon(centerpoint: [number, number], radius: number) {
-    const circleCoordinates: [number, number][] = [];
-    const numSegments = 360; // Number of segments for approximating the circle
-
-    // Angle increment for each segment
-    const angleIncrement = (2 * Math.PI) / numSegments;
-
-    for (let i = 0; i < numSegments; i++) {
-      const angle = i * angleIncrement;
-      const x = centerpoint[0] + radius * Math.cos(angle); // Calculate longitude (x)
-      const y = centerpoint[1] + radius * Math.sin(angle); // Calculate latitude (y)
-      circleCoordinates.push([x, y]);
-    }
-    // Make sure the first point is added again to close the polygon
-    circleCoordinates.push(circleCoordinates[0]);
-    // GeoJSON Polygon Feature
-    return circleCoordinates;
+    const polygon = circle(centerpoint, radius, { steps: 64, units: 'kilometers' });
+    // Return the outer ring (first) of the polygon
+    return polygon.geometry.coordinates[0] as [number, number][];
   }
 }

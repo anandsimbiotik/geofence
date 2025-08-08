@@ -64,10 +64,10 @@ export class Geofence {
     coordinates: number[] | number[][][]; // Coordinates will be an array of points or polygon
   };
 
-  @Prop({ required: false }) // Add radius to schema (optional)
-  radius?: number; // Radius for circle geofences
+  @Prop({ required: false })
+  radius?: number;
 }
 
 export const GeofenceSchema = SchemaFactory.createForClass(Geofence);
 
-GeofenceSchema.index({ geometry: '2dsphere' }); // Index for geospatial queries
+GeofenceSchema.index({ location: '2dsphere' }); // Index for geospatial queries
