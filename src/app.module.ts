@@ -15,18 +15,16 @@ import { ConfigModule } from '@nestjs/config';
       isGlobal: true,
     }),
 
-    MongooseModule.forRoot(process.env.MONGODB_URL),
+    MongooseModule.forRoot(process.env.MONGODB_URI),
 
     MongooseModule.forFeature([{ name: Geofence.name, schema: GeofenceSchema }]),
 
     BullModule.forRoot({
       redis: {
-        host: 'redis-19872.c267.us-east-1-4.ec2.redns.redis-cloud.com',
-        port: 19872,
-        password: 'zaxzmNDk4r1v3f8o2QW5BBwCPSXwjb27',
-        tls: {
-          rejectUnauthorized: false,
-        },
+        host: process.env.REDIS_HOST,
+        port: process.env.REDIS_PORT ? parseInt(process.env.REDIS_PORT, 10) : undefined,
+        password: process.env.REDIS_PASSWORD,
+        tls: process.env.REDIS_TLS === 'true' ? { rejectUnauthorized: false } : undefined,
       },
     }),
 

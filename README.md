@@ -1,5 +1,18 @@
-MONGODB_URI=mongodb+srv://bholukagathara98:HfRyK1RhPvu2Gt7s@simbiotiktask.rhlui.mongodb.net/geofence
+# Geofence API
 
-npm install 
+## Env
+Create a `.env` file with:
+
+MONGODB_URI=your-mongo-uri
+REDIS_HOST=your-redis-host
+REDIS_PORT=your-redis-port
+REDIS_PASSWORD=your-redis-password
+REDIS_TLS=true
+
+## Setup
+
+npm install
+
+## Run
 
 npm run dev

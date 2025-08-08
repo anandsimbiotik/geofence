@@ -50,7 +50,7 @@ export class CreateGeofenceDto {
   @ValidateIf((o) => o.type === 'Circle')
   @IsArray()
   @IsNotEmpty()
-  centerpoint?: [number, number];
+  centerpoint?: [number, number]; // [longitude, latitude]
 
   @ApiProperty({
     description: 'The radius of the geofence in kilometers (compulsory if type is Circle).',
